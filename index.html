@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jain Calendar Distribution – Salem</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  /* ============ SET THESE ONCE ============ */
+  // Web app URL from Google Apps Script (Deploy → Web app). Looks like https://script.google.com/macros/s/AKfy…/exec
+  const API_URL = 'https://script.google.com/macros/s/AKfycby-D9tfvPCbNEPcELFx7J2IiP7bNd0A8q4-73viGs9iVLSbjO1xoFGPfQifitVri9whUw/exec';
+  // Your Google Sheet (only used for the "Open Sheet" button)
+  const SHEET_URL = 'https://docs.google.com/spreadsheets/d/1p_LFJTNWwgCYDUjqsov-YpZLJzpH9X35yJsb8vNOuQs/edit';
+  /* ======================================== */
+</script>
+<style>
+  :root{--acc:#c2410c;--acc2:#fff7ed;--ink:#1f2937;--mut:#6b7280;--line:#e5e7eb;--ok:#15803d;--warn:#b45309;--bg:#fafaf9}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg);font-size:15px}
+  header{background:var(--acc);color:#fff;padding:12px 16px;display:flex;align-items:center;gap:10px}
+  header h1{margin:0;font-size:18px;flex:1}
+  header small{opacity:.85;font-size:12px}
+  header a,header button{color:#fff;background:none;border:1px solid #fff8;border-radius:6px;padding:5px 9px;font-size:13px;text-decoration:none;cursor:pointer}
+  nav{display:flex;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:1000;overflow-x:auto}
+  nav button{flex:1;border:0;background:none;padding:12px 10px;font-size:15px;cursor:pointer;color:var(--mut);border-bottom:3px solid transparent;white-space:nowrap}
+  nav button.on{color:var(--acc);border-color:var(--acc);font-weight:600}
+  main{max-width:960px;margin:0 auto;padding:14px}
+  section{display:none}section.on{display:block}
+  .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}
+  h2{font-size:16px;margin:0 0 10px}
+  label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+  label.chk{color:var(--ink);font-size:15px}
+  input,select{width:100%;padding:9px 10px;border:1px solid #d1d5db;border-radius:8px;font-size:15px;background:#fff}
+  input[type=checkbox]{width:auto;transform:scale(1.3);margin-right:8px}
+  .row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1;min-width:140px}
+  .btn{display:inline-block;border:1px solid var(--acc);background:var(--acc);color:#fff;padding:9px 14px;border-radius:8px;font-size:14px;cursor:pointer;text-decoration:none;margin:4px 4px 0 0}
+  .btn.ghost{background:#fff;color:var(--acc)}
+  .btn.sm{padding:5px 9px;font-size:13px}
+  .btn:disabled{opacity:.5}
+  .stats{display:flex;gap:10px;flex-wrap:wrap}
+  .stat{flex:1;min-width:110px;background:var(--acc2);border-radius:8px;padding:10px}
+  .stat b{display:block;font-size:22px}
+  .stat span{font-size:12px;color:var(--mut)}
+  table{width:100%;border-collapse:collapse}
+  td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;font-size:14px}
+  .tag{display:inline-block;font-size:11px;padding:2px 7px;border-radius:99px;background:#f3f4f6;color:var(--mut)}
+  .tag.ok{background:#dcfce7;color:var(--ok)}.tag.warn{background:#fef3c7;color:var(--warn)}
+  .qty{display:inline-block;background:#1d4ed8;color:#fff;font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px}
+  .areaHead{background:#f9fafb;font-weight:600}
+  #map{height:380px;border-radius:10px;border:1px solid var(--line);margin-bottom:12px}
+  .status{color:var(--mut);font-size:14px;margin-top:8px}
+  .err{color:#b91c1c}
+  .stop{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+  .stop .num{width:30px;height:30px;border-radius:50%;background:var(--acc);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;flex:none;font-size:13px}
+  .stop.done .num{background:var(--ok)}
+  .stop.done .nm b{text-decoration:line-through;color:var(--mut)}
+  .stop.next{background:var(--acc2);border-radius:8px;padding-left:6px}
+  .stop .nm{flex:1}
+  .pin{width:26px;height:26px;border-radius:50%;color:#fff;font:700 12px/26px system-ui;text-align:center;border:2px solid #fff;box-shadow:0 1px 3px #0006}
+  .bar{height:10px;background:#f3f4f6;border-radius:99px;overflow:hidden;margin:8px 0}
+  .bar div{height:100%;background:var(--ok)}
+  .hint{font-size:13px;color:var(--mut)}
+  .vh{border-left:5px solid var(--acc);padding-left:10px}
+  #loginBox{max-width:360px;margin:60px auto}
+  #app{display:none}
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="loginView">
+  <header><h1>Jain Calendar Distribution – Salem</h1></header>
+  <div class="card" id="loginBox">
+    <h2>Login</h2>
+    <div id="urlBox" style="display:none">
+      <label>Google Sheet connection link (Web app URL ending in <b>/exec</b>)</label>
+      <input id="lgUrl" placeholder="https://script.google.com/macros/s/…/exec">
+      <p class="hint">Only needed once on this device. From the sheet: Extensions → Apps Script → Deploy → copy the Web app URL.</p>
+    </div>
+    <label>Your name</label><input id="lgName" autocomplete="name">
+    <label>Password</label><input id="lgPw" type="password" autocomplete="current-password">
+    <button class="btn" id="lgBtn" style="width:100%;margin-top:14px">Login</button>
+    <div class="status" id="lgMsg"></div>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="app">
+<header>
+  <h1>Jain Calendar – Salem<br><small id="whoami"></small></h1>
+  <a href="#" id="sheetLink" target="_blank" rel="noopener">Open Sheet</a>
+  <button id="logoutBtn">Logout</button>
+</header>
+<nav>
+  <button data-tab="families" class="on">Families</button>
+  <button data-tab="plan">Plan route</button>
+  <button data-tab="go">Distribute</button>
+  <button data-tab="settings">Settings</button>
+</nav>
+<main>
+
+<!-- FAMILIES -->
+<section id="families" class="on">
+  <div class="card">
+    <div class="stats" id="famStats"></div>
+    <div style="margin-top:10px">
+      <button class="btn" data-refresh>⟳ Refresh from Google Sheet</button>
+    </div>
+    <div class="status" data-loadstatus></div>
+  </div>
+  <div class="card">
+    <input id="search" placeholder="Search name or area…">
+    <table style="margin-top:8px"><tbody id="famTable"></tbody></table>
+  </div>
+  <div class="card">
+    <h2>Add a family</h2>
+    <p class="hint">Saved straight into the Google Sheet, in the tab for that area.</p>
+    <div class="row">
+      <div><label>Name</label><input id="addName"></div>
+      <div><label>Area</label><select id="addArea"></select></div>
+    </div>
+    <div class="row">
+      <div><label>Google Maps pin link or coordinates</label><input id="addLoc" placeholder="https://maps.app.goo.gl/…"></div>
+      <div><label>Phone (optional)</label><input id="addPhone" inputmode="tel"></div>
+      <div style="max-width:140px"><label>Calendars</label><input id="addQty" type="number" min="1" value="1"></div>
+    </div>
+    <button class="btn" id="addBtn">Add family</button>
+    <span class="status" id="addMsg"></span>
+  </div>
+</section>
+
+<!-- PLAN -->
+<section id="plan">
+  <div class="card">
+    <h2>Which families?</h2>
+    <div id="areaChecks"></div>
+    <label class="chk"><input type="checkbox" id="skipDone" checked>Skip families who already got their calendar</label>
+    <div class="row">
+      <div><label>Optimise for</label>
+        <select id="optimize"><option value="distance">Least distance (saves fuel)</option><option value="time">Least driving time</option></select></div>
+      <div><label>Vehicles / teams going out</label><input id="vehicles" type="number" min="1" max="6" value="1"></div>
+    </div>
+    <label class="chk"><input type="checkbox" id="ret" checked>Come back to the starting point at the end</label>
+    <button class="btn" id="calcBtn" style="margin-top:10px">Find best route</button>
+    <div class="status" id="planStatus"></div>
+  </div>
+  <div id="map"></div>
+  <div id="planOut"></div>
+</section>
+
+<!-- DISTRIBUTE -->
+<section id="go">
+  <div id="goOut"></div>
+</section>
+
+<!-- SETTINGS -->
+<section id="settings">
+  <div class="card">
+    <h2>Starting point (office / temple)</h2>
+    <label>Google Maps pin link or coordinates</label>
+    <input id="sOffice" placeholder="11.6643, 78.1460">
+    <button class="btn ghost sm" id="hereBtn">📍 Use my current location</button>
+    <label>Name</label><input id="sOfficeName">
+  </div>
+  <div class="card">
+    <h2>Fuel, time &amp; year</h2>
+    <div class="row">
+      <div><label>Vehicle mileage (km per litre)</label><input id="sMileage" type="number" step="0.5"></div>
+      <div><label>Petrol price (₹ per litre)</label><input id="sPrice" type="number" step="0.5"></div>
+      <div><label>Minutes at each house</label><input id="sStop" type="number" step="1"></div>
+      <div><label>Calendar year being given</label><input id="sYear" type="number"></div>
+    </div>
+    <p class="hint">Changing the year starts fresh "Given" columns in the sheet. Earlier years stay as history.</p>
+    <button class="btn" id="saveBtn" style="margin-top:8px">Save to Google Sheet</button>
+    <span class="status" id="saveStatus"></span>
+  </div>
+</section>
+</main>
+</div>
+
+<script>
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const COLORS = ['#c2410c','#1d4ed8','#15803d','#7e22ce','#be185d','#0e7490'];
+const local = {
+  get(k, d){ try{ const v = JSON.parse(localStorage.getItem('jcal.'+k)); return v ?? d; }catch{ return d; } },
+  set(k, v){ localStorage.setItem('jcal.'+k, JSON.stringify(v)); },
+  del(k){ localStorage.removeItem('jcal.'+k); }
+};
+let auth = local.get('auth', null);           // {name, pw}
+let D = local.get('data', null);              // last copy loaded from the sheet
+const isApiUrl = u => /^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec\/?$/.test(String(u).trim());
+const fixedUrl = isApiUrl(API_URL);           // true once the URL is written into this file
+let apiUrl = fixedUrl ? API_URL : local.get('apiUrl', '');
+if (!fixedUrl){ $('#urlBox').style.display = 'block'; $('#lgUrl').value = apiUrl; }
+
+/* ---------- talking to the Google Sheet ---------- */
+async function api(action, data = {}){
+  if (!isApiUrl(apiUrl)) throw new Error('Paste the Google Sheet connection link (it ends in /exec) above.');
+  const res = await fetch(apiUrl, { method:'POST', body: JSON.stringify({ action, password: auth?.pw, staff: auth?.name, ...data }) });
+  const j = await res.json();
+  if (!j.ok){
+    if (j.error === 'Wrong password' && action !== 'login'){ logout(); }
+    throw new Error(j.error || 'Error');
+  }
+  return j;
+}
+async function refresh(){
+  $$('[data-loadstatus]').forEach(e => e.textContent = 'Loading from Google Sheet… (first time can take a minute while map pins are read)');
+  try {
+    const j = await api('load');
+    D = { families: j.families, areas: j.areas, settings: j.settings, route: j.route, year: j.year, loadedAt: new Date().toISOString() };
+    local.set('data', D);
+    setLoadStatus();
+  } catch(e){
+    $$('[data-loadstatus]').forEach(el => el.innerHTML = `<span class="err">Could not load: ${esc(e.message)}</span>` + (D ? ` Showing the copy from ${new Date(D.loadedAt).toLocaleString()}.` : ''));
+  }
+  renderCurrent();
+}
+function setLoadStatus(){
+  if (D) $$('[data-loadstatus]').forEach(e => e.textContent = `Updated from Google Sheet at ${new Date(D.loadedAt).toLocaleTimeString()}.`);
+}
+function replaceFamily(f){
+  const i = D.families.findIndex(x => x.area === f.area && x.row === f.row);
+  if (i >= 0) D.families[i] = f; else D.families.push(f);
+  local.set('data', D);
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-refresh]')) refresh(); });
+
+/* ---------- login ---------- */
+$('#lgBtn').onclick = async () => {
+  const name = $('#lgName').value.trim(), pw = $('#lgPw').value;
+  if (!fixedUrl){
+    apiUrl = $('#lgUrl').value.trim();
+    if (!isApiUrl(apiUrl)) return $('#lgMsg').innerHTML = '<span class="err">The connection link should look like https://script.google.com/macros/s/…/exec</span>';
+  }
+  if (!name) return $('#lgMsg').textContent = 'Please enter your name.';
+  auth = { name, pw }; $('#lgMsg').textContent = 'Checking…'; $('#lgBtn').disabled = true;
+  try { await api('login'); local.set('auth', auth); if (!fixedUrl) local.set('apiUrl', apiUrl); startApp(); }
+  catch(e){
+    auth = null;
+    const msg = /Failed to fetch|NetworkError|JSON/i.test(e.message)
+      ? 'Could not reach the Google Sheet. Check the connection link, and that the script is deployed as Web app with "Who has access: Anyone".'
+      : e.message;
+    $('#lgMsg').innerHTML = `<span class="err">${esc(msg)}</span>`;
+  }
+  $('#lgBtn').disabled = false;
+};
+$('#lgPw').onkeydown = e => { if (e.key === 'Enter') $('#lgBtn').click(); };
+function logout(){ auth = null; local.del('auth'); local.del('data'); D = null; $('#app').style.display = 'none'; $('#loginView').style.display = 'block'; }
+$('#logoutBtn').onclick = () => { if (confirm('Logout?')) logout(); };
+function startApp(){
+  $('#loginView').style.display = 'none'; $('#app').style.display = 'block';
+  $('#whoami').textContent = 'Logged in as ' + auth.name;
+  $('#sheetLink').href = SHEET_URL;
+  showTab('families'); refresh();
+}
+
+/* ---------- data helpers ---------- */
+const fams = () => D?.families || [];
+const hasPin = f => f.lat != null && f.lng != null;
+const qty = f => Math.max(1, +f?.calendars || 1);
+const areasOf = list => [...new Set(list.map(f => f.area))];
+function parseCoords(s){
+  if (!s) return null; s = String(s).trim();
+  try { s = decodeURIComponent(s); } catch {}
+  const m = s.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/)
+       || s.match(/[?&](?:q|query|ll|destination|daddr|center)=(?:loc:)?(-?\d+\.\d+)\s*,[\s+]*(-?\d+\.\d+)/i)
+       || s.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)
+       || s.match(/(-?\d{1,2}\.\d{3,})\s*,[\s+]*(-?\d{1,3}\.\d{3,})/);
+  if (!m) return null;
+  const lat = +m[1], lng = +m[2];
+  return (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) ? { lat, lng } : null;
+}
+function famFor(s){
+  return fams().find(f => f.area === s.area && f.row === s.row && f.name === s.name)
+      || fams().find(f => f.area === s.area && f.name === s.name);
+}
+
+/* ---------- tabs ---------- */
+let curTab = 'families';
+$$('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+function showTab(t){
+  curTab = t;
+  $$('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  $$('section').forEach(s => s.classList.toggle('on', s.id === t));
+  if (t === 'plan') initMap();
+  renderCurrent(true);
+}
+function renderCurrent(tabChanged){
+  if (curTab === 'families') renderFamilies();
+  if (curTab === 'plan'){ renderPlanControls(); const p = currentPlan(); if (p){ renderPlanOut(p); if (tabChanged || !drawn) drawPlan(p); } }
+  if (curTab === 'go') renderGo();
+  if (curTab === 'settings') fillSettings();
+}
+
+/* ---------- families tab ---------- */
+function renderFamilies(){
+  const all = fams(), q = $('#search').value.trim().toLowerCase();
+  const pinned = all.filter(hasPin).length, given = all.filter(f => f.given);
+  const totalCal = all.reduce((s,f) => s + qty(f), 0), givenCal = given.reduce((s,f) => s + qty(f), 0);
+  $('#famStats').innerHTML = `
+    <div class="stat"><b>${all.length}</b><span>Families</span></div>
+    <div class="stat"><b>${totalCal}</b><span>Calendars needed</span></div>
+    <div class="stat"><b>${all.length - pinned}</b><span>Location missing</span></div>
+    <div class="stat"><b>${given.length} <small style="font-size:13px">(${givenCal} cal.)</small></b><span>Given for ${D?.year ?? ''}</span></div>`;
+  $('#addArea').innerHTML = (D?.areas || []).map(a => `<option>${esc(a)}</option>`).join('');
+  const list = all.filter(f => !q || (f.name + ' ' + f.area).toLowerCase().includes(q));
+  if (!all.length){ $('#famTable').innerHTML = `<tr><td class="hint">${D ? 'No families in the sheet yet.' : 'Loading…'}</td></tr>`; return; }
+  let html = '';
+  for (const area of areasOf(list)){
+    const rows = list.filter(f => f.area === area);
+    html += `<tr><td colspan="3" class="areaHead">${esc(area)} <span class="tag">${rows.length}</span></td></tr>`;
+    for (const f of rows){
+      const st = hasPin(f) ? `<span class="tag ok">📍 OK</span>` : `<span class="tag warn">⚠ needs location</span>`;
+      const gv = f.given ? `<br><span class="tag ok">✓ given${f.givenBy ? ' by ' + esc(f.givenBy) : ''}</span>` : '';
+      const link = /^https?:/.test(f.location) ? `<a class="btn ghost sm" href="${esc(f.location)}" target="_blank" rel="noopener">Open pin</a>` : '';
+      html += `<tr><td><b>${esc(f.name)}</b> ${qty(f) > 1 ? `<span class="qty">×${qty(f)}</span>` : ''}<br><span class="hint">${esc(f.phone)}</span></td>
+        <td>${st}${gv}</td>
+        <td style="text-align:right">${link}<button class="btn ghost sm" data-fix="${esc(f.area)}|${f.row}">${hasPin(f) ? 'Edit pin' : 'Fix'}</button></td></tr>`;
+    }
+  }
+  $('#famTable').innerHTML = html;
+}
+$('#search').oninput = renderFamilies;
+$('#famTable').onclick = async e => {
+  const fx = e.target.dataset.fix; if (!fx) return;
+  const [area, row] = [fx.slice(0, fx.lastIndexOf('|')), +fx.slice(fx.lastIndexOf('|') + 1)];
+  const f = fams().find(x => x.area === area && x.row === row);
+  const v = prompt(`Location for ${f.name}\n\nIn Google Maps, long-press on the house, copy the numbers shown (like 11.6643, 78.1460) and paste here:`);
+  if (v === null) return;
+  const c = parseCoords(v); if (!c) return alert('Could not find coordinates in that. Paste like: 11.6643, 78.1460');
+  e.target.disabled = true; e.target.textContent = 'Saving…';
+  try { replaceFamily((await api('setCoords', { area, row, name: f.name, lat: c.lat, lng: c.lng })).family); }
+  catch(err){ alert('Not saved: ' + err.message); }
+  renderFamilies();
+};
+$('#addBtn').onclick = async () => {
+  const body = { name: $('#addName').value.trim(), area: $('#addArea').value, location: $('#addLoc').value.trim(), phone: $('#addPhone').value.trim(), calendars: +$('#addQty').value || 1 };
+  if (!body.name) return alert('Enter a name');
+  if (!body.area) return alert('Pick an area');
+  $('#addBtn').disabled = true; $('#addMsg').textContent = 'Saving to sheet…';
+  try {
+    const f = (await api('add', body)).family; replaceFamily(f);
+    $('#addMsg').textContent = hasPin(f) ? `✓ Added ${f.name}` : `✓ Added ${f.name}, but the location could not be read. Tap "Fix" next to the name.`;
+    ['#addName','#addLoc','#addPhone'].forEach(s => $(s).value = ''); $('#addQty').value = 1;
+  } catch(e){ $('#addMsg').innerHTML = `<span class="err">Not saved: ${esc(e.message)}</span>`; }
+  $('#addBtn').disabled = false; renderFamilies();
+};
+
+/* ---------- distances ---------- */
+function hav(a, b){
+  const R = 6371000, r = x => x * Math.PI / 180;
+  const dLat = r(b.lat - a.lat), dLng = r(b.lng - a.lng);
+  const h = Math.sin(dLat/2)**2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLng/2)**2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+async function getMatrix(pts){
+  if (pts.length <= 100){
+    try {
+      const coords = pts.map(p => p.lng.toFixed(6) + ',' + p.lat.toFixed(6)).join(';');
+      const r = await fetch(`https://router.project-osrm.org/table/v1/driving/${coords}?annotations=distance,duration`);
+      const j = await r.json();
+      if (j.code === 'Ok' && j.distances){
+        const pick = (M, i, k, fb) => M[i][k] == null ? fb : M[i][k];
+        return {
+          dist: pts.map((a,i) => pts.map((b,k) => pick(j.distances, i, k, hav(a,b) * 1.4))),
+          dur:  pts.map((a,i) => pts.map((b,k) => pick(j.durations, i, k, hav(a,b) * 1.4 / 6))),
+          road: true };
+      }
+    } catch(e){ console.warn('OSRM table failed', e); }
+  }
+  const dist = pts.map(a => pts.map(b => hav(a,b) * 1.4));   // straight line × 1.4, ~22 km/h
+  return { dist, dur: dist.map(r => r.map(d => d / 6)), road: false };
+}
+
+/* ---------- route optimiser (multi-start 2-opt + or-opt) ---------- */
+function tourCost(o, M, ret){
+  if (!o.length) return 0;
+  let c = M[0][o[0]];
+  for (let i = 1; i < o.length; i++) c += M[o[i-1]][o[i]];
+  return ret ? c + M[o[o.length-1]][0] : c;
+}
+function improve(order, M, ret){
+  let best = tourCost(order, M, ret), better = true; const n = order.length;
+  while (better){
+    better = false;
+    for (let i = 0; i < n - 1; i++) for (let j = i + 1; j < n; j++){
+      const c = order.slice(0, i).concat(order.slice(i, j + 1).reverse(), order.slice(j + 1)), v = tourCost(c, M, ret);
+      if (v < best - 1e-6){ order = c; best = v; better = true; }
+    }
+    for (let len = 1; len <= 3; len++) for (let i = 0; i + len <= n; i++){
+      const seg = order.slice(i, i + len), rest = order.slice(0, i).concat(order.slice(i + len));
+      for (let k = 0; k <= rest.length; k++){
+        if (k === i) continue;
+        const c = rest.slice(0, k).concat(seg, rest.slice(k)), v = tourCost(c, M, ret);
+        if (v < best - 1e-6){ order = c; best = v; better = true; break; }
+      }
+    }
+  }
+  return { order, cost: best };
+}
+function nearest(nodes, M){
+  const left = new Set(nodes), o = []; let cur = 0;
+  while (left.size){ let b = null; for (const x of left) if (b === null || M[cur][x] < M[cur][b]) b = x; o.push(b); left.delete(b); cur = b; }
+  return o;
+}
+function kick(o){
+  if (o.length < 8) return o.slice().sort(() => Math.random() - .5);
+  const p = [1,2,3].map(() => 1 + Math.floor(Math.random() * (o.length - 2))).sort((a,b) => a-b);
+  return o.slice(0, p[0]).concat(o.slice(p[1], p[2]), o.slice(p[0], p[1]), o.slice(p[2]));
+}
+function solve(nodes, M, ret, budget){
+  if (nodes.length <= 1) return { order: nodes.slice(), cost: tourCost(nodes, M, ret) };
+  const t0 = performance.now();
+  let best = improve(nearest(nodes, M), M, ret);
+  for (let t = 0; t < 60 && performance.now() - t0 < budget; t++){
+    const r = improve(kick(best.order), M, ret);
+    if (r.cost < best.cost - 1e-6) best = r;
+  }
+  return best;
+}
+function splitTour(order, M, k, ret){
+  const total = tourCost(order, M, ret), groups = Array.from({length:k}, () => []);
+  let cum = 0, prev = 0;
+  order.forEach(x => { cum += M[prev][x]; prev = x; groups[Math.min(k - 1, Math.floor(cum / (total / k)))].push(x); });
+  if (groups.some(g => !g.length)){ const size = Math.ceil(order.length / k); return groups.map((_, i) => order.slice(i*size, (i+1)*size)).filter(g => g.length); }
+  return groups;
+}
+
+/* ---------- plan tab ---------- */
+function currentPlan(){
+  const meta = D?.settings?.routeInfo, r = D?.route || [];
+  if (!meta || !r.length || !meta.office) return null;
+  const n = Math.max(...r.map(s => s.team));
+  return { ...meta, groups: Array.from({length:n}, (_, t) => ({
+    ...(meta.teams?.[t] || { km:0, driveMin:0 }),
+    stops: r.filter(s => s.team === t + 1).sort((a,b) => a.stop - b.stop)
+  })).filter(g => g.stops.length) };
+}
+function renderPlanControls(){
+  const all = fams(), prev = $$('.areaChk').length ? new Set($$('.areaChk:checked').map(x => x.value)) : null;
+  $('#areaChecks').innerHTML = areasOf(all).map(a => {
+    const n = all.filter(f => f.area === a && hasPin(f)).length;
+    return `<label class="chk"><input type="checkbox" class="areaChk" value="${esc(a)}" ${!prev || prev.has(a) ? 'checked' : ''}>${esc(a)} <span class="tag">${n} with location</span></label>`;
+  }).join('') || '<p class="hint">No families loaded yet.</p>';
+}
+let map, layer, drawn = false;
+function initMap(){
+  if (typeof L === 'undefined'){ $('#map').style.display = 'none'; return; }
+  if (!map){
+    map = L.map('map').setView([11.6643, 78.146], 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+    layer = L.layerGroup().addTo(map);
+  }
+  setTimeout(() => map.invalidateSize(), 50);
+}
+$('#calcBtn').onclick = async () => {
+  const office = D?.settings?.officeCoords;
+  if (!office){ alert('Set the starting point in Settings first.'); return showTab('settings'); }
+  const areas = $$('.areaChk:checked').map(x => x.value);
+  let stops = fams().filter(f => hasPin(f) && areas.includes(f.area));
+  if ($('#skipDone').checked) stops = stops.filter(f => !f.given);
+  if (!stops.length) return alert('No families with a location in the selected areas.');
+  const ret = $('#ret').checked, k = Math.max(1, Math.min(+$('#vehicles').value || 1, stops.length));
+  const st = $('#planStatus'); $('#calcBtn').disabled = true;
+  try {
+    st.textContent = `Getting road distances for ${stops.length} houses…`;
+    const mx = await getMatrix([office, ...stops]);
+    const M = $('#optimize').value === 'time' ? mx.dur : mx.dist;
+    st.textContent = 'Finding the best order…'; await sleep(30);
+    let groups = [solve(stops.map((_, i) => i + 1), M, ret, 2500).order];
+    if (k > 1) groups = splitTour(groups[0], M, k, ret).map(g => solve(g, M, ret, 800).order);
+    const route = {
+      meta: { created: new Date().toISOString(), by: auth.name, road: mx.road, ret, office, officeName: D.settings.officeName || 'Office',
+              teams: groups.map(g => ({ km: +(tourCost(g, mx.dist, ret) / 1000).toFixed(2), driveMin: +(tourCost(g, mx.dur, ret) / 60).toFixed(1) })) },
+      stops: groups.flatMap((g, t) => g.map((i, n) => { const f = stops[i-1]; return { team: t+1, stop: n+1, name: f.name, area: f.area, row: f.row, phone: f.phone, lat: f.lat, lng: f.lng }; }))
+    };
+    st.textContent = 'Saving route to Google Sheet…';
+    await api('saveRoute', { route });
+    D.route = route.stops; D.settings.routeInfo = route.meta; local.set('data', D);
+    st.textContent = (mx.road ? 'Done, using real road distances (OpenStreetMap).' : 'Done, but the road service could not be reached, so distances are estimates.') + ' Saved in the "Route Plan" tab.';
+    const p = currentPlan(); renderPlanOut(p); await drawPlan(p);
+  } catch(e){ st.innerHTML = `<span class="err">Error: ${esc(e.message)}</span>`; }
+  $('#calcBtn').disabled = false;
+};
+function gmapsLinks(g, p){
+  const seq = [p.office, ...g.stops, ...(p.ret ? [p.office] : [])], ll = x => `${x.lat},${x.lng}`, links = [];
+  for (let a = 0; a < seq.length - 1; a += 10){
+    const b = Math.min(a + 10, seq.length - 1), wp = seq.slice(a + 1, b).map(ll).join('|');
+    links.push(`https://www.google.com/maps/dir/?api=1&origin=${ll(seq[a])}&destination=${ll(seq[b])}${wp ? '&waypoints=' + encodeURIComponent(wp) : ''}&travelmode=driving`);
+  }
+  return links;
+}
+const fmtMin = m => m >= 60 ? `${Math.floor(m/60)} h ${Math.round(m%60)} min` : `${Math.round(m)} min`;
+const calsIn = g => g.stops.reduce((s, x) => s + qty(famFor(x)), 0);
+function renderPlanOut(p){
+  const S = D.settings, tot = p.groups.reduce((s,g) => s + g.km, 0);
+  let html = `<div class="card"><div class="stats">
+    <div class="stat"><b>${p.groups.reduce((s,g) => s + g.stops.length, 0)}</b><span>Houses</span></div>
+    <div class="stat"><b>${p.groups.reduce((s,g) => s + calsIn(g), 0)}</b><span>Calendars to carry</span></div>
+    <div class="stat"><b>${tot.toFixed(1)} km</b><span>Total distance</span></div>
+    <div class="stat"><b>₹${Math.round(tot / S.mileage * S.price)}</b><span>${(tot / S.mileage).toFixed(1)} L petrol @ ₹${S.price}</span></div></div>
+    <button class="btn" onclick="showTab('go')" style="margin-top:12px">▶ Start distribution</button>
+    <p class="hint">Made ${new Date(p.created).toLocaleString()}${p.by ? ' by ' + esc(p.by) : ''}${p.road ? '' : ' · distances estimated'}.</p></div>`;
+  p.groups.forEach((g, gi) => {
+    const tm = g.driveMin + g.stops.length * S.stopMin;
+    html += `<div class="card vh" style="border-left-color:${COLORS[gi % COLORS.length]}">
+      <h2>${p.groups.length > 1 ? `Team ${gi+1}: ` : ''}${g.stops.length} houses · ${calsIn(g)} calendars · ${g.km.toFixed(1)} km · about ${fmtMin(tm)}</h2>
+      <p class="hint">Driving ${fmtMin(g.driveMin)} + ${S.stopMin} min per house. Petrol ≈ ${(g.km / S.mileage).toFixed(1)} L (₹${Math.round(g.km / S.mileage * S.price)}).</p>
+      <div>${gmapsLinks(g, p).map((u,i,a) => `<a class="btn ghost sm" href="${u}" target="_blank" rel="noopener">Google Maps ${a.length > 1 ? `part ${i+1}/${a.length}` : 'route'}</a>`).join('')}</div>
+      <ol style="padding-left:22px;margin:10px 0 0">${g.stops.map(s => { const n = qty(famFor(s)); return `<li>${esc(s.name)} ${n > 1 ? `<span class="qty">×${n}</span>` : ''} <span class="hint">– ${esc(s.area)}</span></li>`; }).join('')}
+      ${p.ret ? `<li style="list-style:none" class="hint">↩ back to ${esc(p.officeName)}</li>` : ''}</ol></div>`;
+  });
+  $('#planOut').innerHTML = html;
+}
+async function drawPlan(p){
+  if (!map) return;
+  drawn = true; layer.clearLayers();
+  const bounds = [[p.office.lat, p.office.lng]];
+  L.marker([p.office.lat, p.office.lng], { icon: L.divIcon({ className:'', html:`<div class="pin" style="background:#111">★</div>`, iconSize:[26,26] }) }).bindPopup(esc(p.officeName)).addTo(layer);
+  for (const [gi, g] of p.groups.entries()){
+    const col = COLORS[gi % COLORS.length], seq = [p.office, ...g.stops, ...(p.ret ? [p.office] : [])];
+    g.stops.forEach((s, i) => {
+      bounds.push([s.lat, s.lng]);
+      L.marker([s.lat, s.lng], { icon: L.divIcon({ className:'', html:`<div class="pin" style="background:${col}">${i+1}</div>`, iconSize:[26,26] }) })
+        .bindPopup(`<b>${i+1}. ${esc(s.name)}</b><br>${esc(s.area)} · ${qty(famFor(s))} calendar(s)`).addTo(layer);
+    });
+    let line = seq.map(x => [x.lat, x.lng]);
+    if (p.road && seq.length <= 100){
+      try {
+        const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${seq.map(x => x.lng.toFixed(6)+','+x.lat.toFixed(6)).join(';')}?overview=full&geometries=geojson`);
+        const j = await r.json(); if (j.code === 'Ok') line = j.routes[0].geometry.coordinates.map(c => [c[1], c[0]]);
+      } catch(e){}
+    }
+    L.polyline(line, { color: col, weight: 4, opacity: .8 }).addTo(layer);
+  }
+  map.fitBounds(bounds, { padding: [30, 30] });
+}
+
+/* ---------- distribute tab ---------- */
+let goTeam = local.get('team', 0);
+const saving = new Set();
+function renderGo(){
+  const p = currentPlan();
+  if (!p){ $('#goOut').innerHTML = `<div class="card"><p>No route yet. Go to <b>Plan route</b> and tap "Find best route".</p></div>`; return; }
+  goTeam = Math.min(goTeam, p.groups.length - 1);
+  const g = p.groups[goTeam], rows = g.stops.map(s => ({ s, f: famFor(s) }));
+  const isDone = x => !!x.f?.given, done = rows.filter(isDone);
+  const next = rows.find(x => !isDone(x));
+  const calLeft = rows.filter(x => !isDone(x)).reduce((a, x) => a + qty(x.f), 0);
+  const nav = s => `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}&travelmode=driving`;
+  let html = `<div class="card">`;
+  if (p.groups.length > 1) html += `<label>Your team</label><select id="teamSel">${p.groups.map((x,i) => `<option value="${i}" ${i===goTeam?'selected':''}>Team ${i+1} (${x.stops.length} houses)</option>`).join('')}</select>`;
+  html += `<div class="bar"><div style="width:${done.length / rows.length * 100}%"></div></div>
+    <b>${done.length} of ${rows.length} houses done</b> · <span>${calLeft} calendars still to give</span>
+    <div><button class="btn ghost sm" data-refresh>⟳ Refresh</button> <span class="status" data-loadstatus></span></div>
+    ${next ? `<div style="margin-top:10px"><a class="btn" href="${nav(next.s)}" target="_blank" rel="noopener">🧭 Go to next: ${esc(next.s.name)}${qty(next.f) > 1 ? ` (give ${qty(next.f)})` : ''}</a></div>`
+           : `<p style="color:var(--ok);font-weight:600">All done for this team. Anumodana! 🙏</p>${p.ret ? `<a class="btn ghost" href="${nav(p.office)}" target="_blank" rel="noopener">Back to ${esc(p.officeName)}</a>` : ''}`}
+  </div><div class="card">`;
+  rows.forEach((x, i) => {
+    const d = isDone(x), k = x.s.area + '|' + x.s.row, n = qty(x.f), busy = saving.has(k);
+    html += `<div class="stop ${d ? 'done' : ''} ${x === next ? 'next' : ''}">
+      <div class="num">${d ? '✓' : i+1}</div>
+      <div class="nm"><b>${esc(x.s.name)}</b> ${n > 1 ? `<span class="qty">give ${n}</span>` : ''}<br>
+        <span class="hint">${esc(x.s.area)}${d ? ` · given ${x.f.givenBy ? 'by ' + esc(x.f.givenBy) + ' ' : ''}${new Date(x.f.given).toLocaleString([], {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}` : ''}${!x.f ? ' · ⚠ not found in sheet' : ''}</span></div>
+      <a class="btn ghost sm" href="${nav(x.s)}" target="_blank" rel="noopener">🧭</a>
+      ${x.s.phone ? `<a class="btn ghost sm" href="tel:${esc(x.s.phone.replace(/[^\d+]/g,''))}">📞</a>` : ''}
+      <button class="btn sm ${d ? 'ghost' : ''}" data-tick="${i}" ${busy || !x.f ? 'disabled' : ''}>${busy ? 'Saving…' : d ? 'Undo' : 'Given'}</button></div>`;
+  });
+  $('#goOut').innerHTML = html + '</div>';
+  setLoadStatus();
+  const ts = $('#teamSel'); if (ts) ts.onchange = () => { goTeam = +ts.value; local.set('team', goTeam); renderGo(); };
+}
+$('#goOut').onclick = async e => {
+  const b = e.target.closest('[data-tick]'); if (!b) return;
+  const s = currentPlan().groups[goTeam].stops[+b.dataset.tick], f = famFor(s); if (!f) return;
+  if (f.given && !confirm(`Undo "given" for ${f.name}?`)) return;
+  const k = s.area + '|' + s.row; saving.add(k); renderGo();
+  try { replaceFamily((await api('given', { area: f.area, row: f.row, name: f.name, value: !f.given })).family); }
+  catch(err){ alert('Not saved – check the internet and tap again.\n' + err.message); }
+  saving.delete(k); renderGo();
+};
+
+/* ---------- settings ---------- */
+function fillSettings(){
+  const S = D?.settings; if (!S) return;
+  $('#sOffice').value = S.office || ''; $('#sOfficeName').value = S.officeName || '';
+  $('#sMileage').value = S.mileage; $('#sPrice').value = S.price; $('#sStop').value = S.stopMin; $('#sYear').value = D.year;
+}
+$('#saveBtn').onclick = async () => {
+  const settings = { office: $('#sOffice').value.trim(), officeName: $('#sOfficeName').value.trim() || 'Office',
+    mileage: +$('#sMileage').value || 15, price: +$('#sPrice').value || 101, stopMin: +$('#sStop').value || 0, year: +$('#sYear').value || new Date().getFullYear() };
+  $('#saveBtn').disabled = true; $('#saveStatus').textContent = 'Saving…';
+  try {
+    await api('saveSettings', { settings }); await refresh();
+    $('#saveStatus').textContent = D.settings.officeCoords || !settings.office ? '✓ Saved to Google Sheet' : '⚠ Saved, but the starting point location could not be read.';
+  } catch(e){ $('#saveStatus').innerHTML = `<span class="err">Not saved: ${esc(e.message)}</span>`; }
+  $('#saveBtn').disabled = false;
+};
+$('#hereBtn').onclick = () => {
+  if (!navigator.geolocation) return alert('Location is not available on this device.');
+  navigator.geolocation.getCurrentPosition(
+    p => { $('#sOffice').value = `${p.coords.latitude.toFixed(6)}, ${p.coords.longitude.toFixed(6)}`; },
+    e => alert('Could not get location: ' + e.message), { enableHighAccuracy: true, timeout: 20000 });
+};
+
+/* ---------- start ---------- */
+if (auth) startApp();
+</script>
+</body>
+</html>

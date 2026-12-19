@@ -570,6 +570,7 @@ async function drawPlan(p){
 /* ---------- distribute tab ---------- */
 let goTeam = local.get('team', 0);
 const saving = new Set();
+let doneOpen = false;   // is the "Already given" list unfolded
 function renderGo(){
   const p = currentPlan();
   if (!p){ $('#goMap').style.display = 'none'; $('#goOut').innerHTML =`<div class="card"><p>No route yet.</p><button class="btn" onclick="showTab('plan')">Plan the route</button>
@@ -587,9 +588,10 @@ function renderGo(){
     <b>${done.length} of ${rows.length} houses done</b> · <span>${calLeft} calendars still to give</span>
     <div><button class="btn ghost sm" data-refresh>⟳ Refresh</button> <span class="status" data-loadstatus></span></div>
     ${next ? (() => {
-        const here = rows.filter(x => x.s.stop === next.s.stop && !isDone(x));
+        const nc = pt(next.s), same = x => hav(pt(x.s), nc) < SAME_SPOT_M;
+        const here = rows.filter(x => same(x) && !isDone(x)), first = rows.find(same);
         const cal = here.reduce((a, x) => a + qty(x.f), 0);
-        return `<div style="margin-top:10px"><a class="btn" href="${nav(next.s)}" target="_blank" rel="noopener">🧭 Go to stop ${next.s.stop}: ${here.map(x => esc(x.s.name)).join(' + ')} (give ${cal})</a></div>`;
+        return `<div style="margin-top:10px"><a class="btn" href="${nav(next.s)}" target="_blank" rel="noopener">🧭 Go to stop ${first.s.stop}: ${here.map(x => esc(x.s.name)).join(' + ')} (give ${cal})</a></div>`;
       })()
            : `<p style="color:var(--ok);font-weight:600">All done for this team. Anumodana! 🙏</p>${p.ret ? `<a class="btn ghost" href="${navTo(p.office)}" target="_blank" rel="noopener">Back to ${esc(p.officeName)}</a>` : ''}`}
   </div>`;
@@ -601,13 +603,16 @@ function renderGo(){
     const b = blocks.find(b => hav(b.c, x.c) < SAME_SPOT_M);
     if (b) b.rows.push(x); else blocks.push({ stop: x.s.stop, c: x.c, rows: [x] });
   });
-  let shared = 0;
+  let shared = 0, pendingHtml = '', doneHtml = '', doneCount = 0;
   blocks.forEach(b => {
     // Only houses that share a location get a colour; single houses stay plain.
     const col = b.rows.length > 1 ? STOP_COLORS[shared++ % STOP_COLORS.length] : ['#9ca3af', '#ffffff'];
     b.col = col;
     const allDone = b.rows.every(isDone), left = b.rows.filter(x => !isDone(x));
     const cal = b.rows.reduce((a, x) => a + qty(x.f), 0), isNext = next && b.rows.includes(next);
+    // Inside a block, houses still to visit come first; given ones drop below them.
+    const shown = left.concat(b.rows.filter(isDone));
+    let html = '';
     html += `<div class="sblock ${allDone ? 'done' : ''} ${isNext ? 'next' : ''}" style="--c:${col[0]};--t:${col[1]}${b.rows.length > 1 ? '' : ';--n:var(--acc);border-left-width:1px'}">
       <div class="shead">
         <div class="num">${allDone ? '✓' : b.stop}</div>
@@ -615,7 +620,7 @@ function renderGo(){
         <a class="btn sm" href="${nav(b.rows[0].s)}" target="_blank" rel="noopener">🧭 Go</a>
         ${b.rows.length > 1 && left.length > 1 ? `<button class="btn ghost sm" data-tickall="${b.rows.map(x => x.i).join(',')}">✓ All given</button>` : ''}
       </div>`;
-    b.rows.forEach(x => {
+    shown.forEach(x => {
       const d = isDone(x), k = x.s.area + '|' + x.s.row, n = qty(x.f), busy = saving.has(k);
       html += `<div class="stop ${d ? 'done' : ''}">
         <div class="nm"><b>${esc(x.s.name)}</b> ${n > 1 ? `<span class="qty">give ${n}</span>` : ''}
@@ -625,8 +630,12 @@ function renderGo(){
         <button class="btn sm ${d ? 'ghost' : ''}" data-tick="${x.i}" ${busy || !x.f ? 'disabled' : ''}>${busy ? 'Saving…' : d ? 'Undo' : 'Given'}</button></div>`;
     });
     html += `</div>`;
+    if (allDone){ doneHtml += html; doneCount += b.rows.length; } else pendingHtml += html;
   });
-  $('#goOut').innerHTML = html;
+  // Stops still to visit stay on top; fully given stops move into a folded list at the bottom.
+  $('#goOut').innerHTML = html + pendingHtml +
+    (doneCount ? `<details id="doneBox" class="card" ${doneOpen ? 'open' : ''}><summary style="cursor:pointer;font-weight:600;color:var(--ok)">✓ Already given (${doneCount} ${doneCount > 1 ? 'houses' : 'house'}) – tap to see or undo</summary><div style="margin-top:10px">${doneHtml}</div></details>` : '');
+  const db = $('#doneBox'); if (db) db.ontoggle = () => { doneOpen = db.open; };
   drawGoMap(p, blocks, isDone, nav);
   setLoadStatus();
   const ts = $('#teamSel'); if (ts) ts.onchange = () => { goTeam = +ts.value; local.set('team', goTeam); renderGo(); };

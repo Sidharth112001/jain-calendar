@@ -93,15 +93,15 @@
   <button id="logoutBtn">Logout</button>
 </header>
 <nav>
-  <button data-tab="families" class="on">Families</button>
+  <button data-tab="go" class="on">Distribute</button>
   <button data-tab="plan">Plan route</button>
-  <button data-tab="go">Distribute</button>
+  <button data-tab="families">Families</button>
   <button data-tab="settings">Settings</button>
 </nav>
 <main>
 
 <!-- FAMILIES -->
-<section id="families" class="on">
+<section id="families">
   <div class="card">
     <div class="stats" id="famStats"></div>
     <div style="margin-top:10px">
@@ -257,7 +257,7 @@ function startApp(){
   $('#loginView').style.display = 'none'; $('#app').style.display = 'block';
   $('#whoami').textContent = 'Logged in as ' + auth.name;
   $('#sheetLink').href = SHEET_URL;
-  showTab('families'); refresh();
+  showTab('go'); refresh();
 }
 
 /* ---------- data helpers ---------- */
@@ -282,7 +282,7 @@ function famFor(s){
 }
 
 /* ---------- tabs ---------- */
-let curTab = 'families';
+let curTab = 'go';
 $$('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 function showTab(t){
   curTab = t;
@@ -466,19 +466,24 @@ $('#calcBtn').onclick = async () => {
   let stops = fams().filter(f => hasPin(f) && areas.includes(f.area));
   if ($('#skipDone').checked) stops = stops.filter(f => !f.given);
   if (!stops.length) return alert('No families with a location in the selected areas.');
-  const ret = $('#ret').checked, k = Math.max(1, Math.min(+$('#vehicles').value || 1, stops.length));
+  // Houses at the same spot (within ~15 m) become one stop with one number.
+  const locs = [];
+  stops.forEach((f, i) => { const same = locs.find(l => hav(l, f) < 15); if (same) same.fams.push(i); else locs.push({ lat: f.lat, lng: f.lng, fams: [i] }); });
+  const ret = $('#ret').checked, k = Math.max(1, Math.min(+$('#vehicles').value || 1, locs.length));
   const st = $('#planStatus'); $('#calcBtn').disabled = true;
   try {
-    st.textContent = `Getting road distances for ${stops.length} houses…`;
-    const mx = await getMatrix([office, ...stops]);
+    st.textContent = `Getting road distances for ${locs.length} stops (${stops.length} houses)…`;
+    const mx = await getMatrix([office, ...locs]);
     const M = $('#optimize').value === 'time' ? mx.dur : mx.dist;
     st.textContent = 'Finding the best order…'; await sleep(30);
-    let groups = [solve(stops.map((_, i) => i + 1), M, ret, 2500).order];
+    let groups = [solve(locs.map((_, i) => i + 1), M, ret, 2500).order];
     if (k > 1) groups = splitTour(groups[0], M, k, ret).map(g => solve(g, M, ret, 800).order);
     const route = {
       meta: { created: new Date().toISOString(), by: auth.name, road: mx.road, ret, office, officeName: D.settings.officeName || 'Office',
               teams: groups.map(g => ({ km: +(tourCost(g, mx.dist, ret) / 1000).toFixed(2), driveMin: +(tourCost(g, mx.dur, ret) / 60).toFixed(1) })) },
-      stops: groups.flatMap((g, t) => g.map((i, n) => { const f = stops[i-1]; return { team: t+1, stop: n+1, name: f.name, area: f.area, row: f.row, phone: f.phone, lat: f.lat, lng: f.lng }; }))
+      stops: groups.flatMap((g, t) => g.flatMap((li, n) => locs[li-1].fams.map(fi => {
+        const f = stops[fi]; return { team: t+1, stop: n+1, name: f.name, area: f.area, row: f.row, phone: f.phone, lat: f.lat, lng: f.lng };
+      })))
     };
     st.textContent = 'Saving route to Google Sheet…';
     await api('saveRoute', { route });
@@ -488,8 +493,16 @@ $('#calcBtn').onclick = async () => {
   } catch(e){ st.innerHTML = `<span class="err">Error: ${esc(e.message)}</span>`; }
   $('#calcBtn').disabled = false;
 };
+// Latest pin for a route stop (a pin fixed during distribution wins over the one saved in the route)
+const pt = s => { const f = famFor(s); return f && hasPin(f) ? { lat: f.lat, lng: f.lng } : { lat: s.lat, lng: s.lng }; };
+// Houses sharing a stop number → one point
+function stopGroups(g){
+  const m = new Map();
+  g.stops.forEach(s => { if (!m.has(s.stop)) m.set(s.stop, { stop: s.stop, items: [], ...pt(s) }); m.get(s.stop).items.push(s); });
+  return [...m.values()];
+}
 function gmapsLinks(g, p){
-  const seq = [p.office, ...g.stops, ...(p.ret ? [p.office] : [])], ll = x => `${x.lat},${x.lng}`, links = [];
+  const seq = [p.office, ...stopGroups(g), ...(p.ret ? [p.office] : [])], ll = x => `${x.lat},${x.lng}`, links = [];
   for (let a = 0; a < seq.length - 1; a += 10){
     const b = Math.min(a + 10, seq.length - 1), wp = seq.slice(a + 1, b).map(ll).join('|');
     links.push(`https://www.google.com/maps/dir/?api=1&origin=${ll(seq[a])}&destination=${ll(seq[b])}${wp ? '&waypoints=' + encodeURIComponent(wp) : ''}&travelmode=driving`);
@@ -513,7 +526,7 @@ function renderPlanOut(p){
       <h2>${p.groups.length > 1 ? `Team ${gi+1}: ` : ''}${g.stops.length} houses · ${calsIn(g)} calendars · ${g.km.toFixed(1)} km · about ${fmtMin(tm)}</h2>
       <p class="hint">Driving ${fmtMin(g.driveMin)} + ${S.stopMin} min per house. Petrol ≈ ${(g.km / S.mileage).toFixed(1)} L (₹${Math.round(g.km / S.mileage * S.price)}).</p>
       <div>${gmapsLinks(g, p).map((u,i,a) => `<a class="btn ghost sm" href="${u}" target="_blank" rel="noopener">Google Maps ${a.length > 1 ? `part ${i+1}/${a.length}` : 'route'}</a>`).join('')}</div>
-      <ol style="padding-left:22px;margin:10px 0 0">${g.stops.map(s => { const n = qty(famFor(s)); return `<li>${esc(s.name)} ${n > 1 ? `<span class="qty">×${n}</span>` : ''} <span class="hint">– ${esc(s.area)}</span></li>`; }).join('')}
+      <ol style="padding-left:22px;margin:10px 0 0">${stopGroups(g).map(sg => `<li value="${sg.stop}">${sg.items.map(s => { const n = qty(famFor(s)); return `${esc(s.name)} ${n > 1 ? `<span class="qty">×${n}</span>` : ''}`; }).join(' + ')} <span class="hint">– ${esc(sg.items[0].area)}</span></li>`).join('')}
       ${p.ret ? `<li style="list-style:none" class="hint">↩ back to ${esc(p.officeName)}</li>` : ''}</ol></div>`;
   });
   $('#planOut').innerHTML = html;
@@ -524,11 +537,11 @@ async function drawPlan(p){
   const bounds = [[p.office.lat, p.office.lng]];
   L.marker([p.office.lat, p.office.lng], { icon: L.divIcon({ className:'', html:`<div class="pin" style="background:#111">★</div>`, iconSize:[26,26] }) }).bindPopup(esc(p.officeName)).addTo(layer);
   for (const [gi, g] of p.groups.entries()){
-    const col = COLORS[gi % COLORS.length], seq = [p.office, ...g.stops, ...(p.ret ? [p.office] : [])];
-    g.stops.forEach((s, i) => {
-      bounds.push([s.lat, s.lng]);
-      L.marker([s.lat, s.lng], { icon: L.divIcon({ className:'', html:`<div class="pin" style="background:${col}">${i+1}</div>`, iconSize:[26,26] }) })
-        .bindPopup(`<b>${i+1}. ${esc(s.name)}</b><br>${esc(s.area)} · ${qty(famFor(s))} calendar(s)`).addTo(layer);
+    const col = COLORS[gi % COLORS.length], sgs = stopGroups(g), seq = [p.office, ...sgs, ...(p.ret ? [p.office] : [])];
+    sgs.forEach(sg => {
+      bounds.push([sg.lat, sg.lng]);
+      L.marker([sg.lat, sg.lng], { icon: L.divIcon({ className:'', html:`<div class="pin" style="background:${col}">${sg.stop}</div>`, iconSize:[26,26] }) })
+        .bindPopup(`<b>Stop ${sg.stop}</b><br>${sg.items.map(s => `${esc(s.name)} · ${qty(famFor(s))} calendar(s)`).join('<br>')}`).addTo(layer);
     });
     let line = seq.map(x => [x.lat, x.lng]);
     if (p.road && seq.length <= 100){
@@ -547,36 +560,72 @@ let goTeam = local.get('team', 0);
 const saving = new Set();
 function renderGo(){
   const p = currentPlan();
-  if (!p){ $('#goOut').innerHTML = `<div class="card"><p>No route yet. Go to <b>Plan route</b> and tap "Find best route".</p></div>`; return; }
+  if (!p){ $('#goOut').innerHTML = `<div class="card"><p>No route yet.</p><button class="btn" onclick="showTab('plan')">Plan the route</button>
+    <div><button class="btn ghost sm" data-refresh>⟳ Refresh</button> <span class="status" data-loadstatus></span></div></div>`; setLoadStatus(); return; }
   goTeam = Math.min(goTeam, p.groups.length - 1);
   const g = p.groups[goTeam], rows = g.stops.map(s => ({ s, f: famFor(s) }));
   const isDone = x => !!x.f?.given, done = rows.filter(isDone);
   const next = rows.find(x => !isDone(x));
   const calLeft = rows.filter(x => !isDone(x)).reduce((a, x) => a + qty(x.f), 0);
-  const nav = s => `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}&travelmode=driving`;
+  const navTo = c => `https://www.google.com/maps/dir/?api=1&destination=${c.lat},${c.lng}&travelmode=driving`;
+  const nav = s => navTo(pt(s));
   let html = `<div class="card">`;
   if (p.groups.length > 1) html += `<label>Your team</label><select id="teamSel">${p.groups.map((x,i) => `<option value="${i}" ${i===goTeam?'selected':''}>Team ${i+1} (${x.stops.length} houses)</option>`).join('')}</select>`;
   html += `<div class="bar"><div style="width:${done.length / rows.length * 100}%"></div></div>
     <b>${done.length} of ${rows.length} houses done</b> · <span>${calLeft} calendars still to give</span>
     <div><button class="btn ghost sm" data-refresh>⟳ Refresh</button> <span class="status" data-loadstatus></span></div>
     ${next ? `<div style="margin-top:10px"><a class="btn" href="${nav(next.s)}" target="_blank" rel="noopener">🧭 Go to next: ${esc(next.s.name)}${qty(next.f) > 1 ? ` (give ${qty(next.f)})` : ''}</a></div>`
-           : `<p style="color:var(--ok);font-weight:600">All done for this team. Anumodana! 🙏</p>${p.ret ? `<a class="btn ghost" href="${nav(p.office)}" target="_blank" rel="noopener">Back to ${esc(p.officeName)}</a>` : ''}`}
+           : `<p style="color:var(--ok);font-weight:600">All done for this team. Anumodana! 🙏</p>${p.ret ? `<a class="btn ghost" href="${navTo(p.office)}" target="_blank" rel="noopener">Back to ${esc(p.officeName)}</a>` : ''}`}
   </div><div class="card">`;
   rows.forEach((x, i) => {
     const d = isDone(x), k = x.s.area + '|' + x.s.row, n = qty(x.f), busy = saving.has(k);
-    html += `<div class="stop ${d ? 'done' : ''} ${x === next ? 'next' : ''}">
-      <div class="num">${d ? '✓' : i+1}</div>
+    const sameAsPrev = i > 0 && rows[i-1].s.stop === x.s.stop;
+    html += `<div class="stop ${d ? 'done' : ''} ${x === next ? 'next' : ''}" ${sameAsPrev ? 'style="border-top:0;margin-top:-6px"' : ''}>
+      <div class="num">${d ? '✓' : x.s.stop}</div>
       <div class="nm"><b>${esc(x.s.name)}</b> ${n > 1 ? `<span class="qty">give ${n}</span>` : ''}<br>
         <span class="hint">${esc(x.s.area)}${d ? ` · given ${x.f.givenBy ? 'by ' + esc(x.f.givenBy) + ' ' : ''}${new Date(x.f.given).toLocaleString([], {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}` : ''}${!x.f ? ' · ⚠ not found in sheet' : ''}</span></div>
       <a class="btn ghost sm" href="${nav(x.s)}" target="_blank" rel="noopener">🧭</a>
       ${x.s.phone ? `<a class="btn ghost sm" href="tel:${esc(x.s.phone.replace(/[^\d+]/g,''))}">📞</a>` : ''}
+      <button class="btn ghost sm" data-pin="${i}" title="Fix this house's map pin" ${busy || !x.f ? 'disabled' : ''}>📍</button>
       <button class="btn sm ${d ? 'ghost' : ''}" data-tick="${i}" ${busy || !x.f ? 'disabled' : ''}>${busy ? 'Saving…' : d ? 'Undo' : 'Given'}</button></div>`;
   });
   $('#goOut').innerHTML = html + '</div>';
   setLoadStatus();
   const ts = $('#teamSel'); if (ts) ts.onchange = () => { goTeam = +ts.value; local.set('team', goTeam); renderGo(); };
 }
+function getHere(){
+  return new Promise((ok, bad) => {
+    if (!navigator.geolocation) return bad(new Error('Location is not available on this device'));
+    navigator.geolocation.getCurrentPosition(p => ok(p.coords), e => bad(new Error(e.message)), { enableHighAccuracy: true, timeout: 25000, maximumAge: 0 });
+  });
+}
+async function fixPin(f, onBusy){
+  let c;
+  if (confirm(`Fix the map pin for ${f.name}\n\nOK = I am at their house now, use my current location\nCancel = paste coordinates or a Google Maps link instead`)){
+    onBusy(true);
+    try {
+      const g = await getHere();
+      if (g.accuracy > 50 && !confirm(`Your location is only accurate to about ${Math.round(g.accuracy)} m. Save it anyway?`)){ onBusy(false); return; }
+      c = { lat: +g.latitude.toFixed(6), lng: +g.longitude.toFixed(6) };
+    } catch(err){ onBusy(false); return alert('Could not get your location: ' + err.message + '\nTurn on Location / GPS and allow it for this website.'); }
+  } else {
+    const v = prompt(`New pin for ${f.name}\nPaste coordinates (like 11.6643, 78.1460) or a full Google Maps link:`);
+    if (!v) return;
+    c = parseCoords(v); if (!c) return alert('Could not find coordinates in that. Paste like: 11.6643, 78.1460');
+    onBusy(true);
+  }
+  try { replaceFamily((await api('setCoords', { area: f.area, row: f.row, name: f.name, lat: c.lat, lng: c.lng })).family); }
+  catch(err){ alert('Pin not saved: ' + err.message); }
+  onBusy(false);
+}
 $('#goOut').onclick = async e => {
+  const pb = e.target.closest('[data-pin]');
+  if (pb){
+    const s = currentPlan().groups[goTeam].stops[+pb.dataset.pin], f = famFor(s); if (!f) return;
+    const k = s.area + '|' + s.row;
+    await fixPin(f, on => { on ? saving.add(k) : saving.delete(k); renderGo(); });
+    return;
+  }
   const b = e.target.closest('[data-tick]'); if (!b) return;
   const s = currentPlan().groups[goTeam].stops[+b.dataset.tick], f = famFor(s); if (!f) return;
   if (f.given && !confirm(`Undo "given" for ${f.name}?`)) return;

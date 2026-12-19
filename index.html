@@ -57,6 +57,14 @@
   .stop.done .nm b{text-decoration:line-through;color:var(--mut)}
   .stop.next{background:var(--acc2);border-radius:8px;padding-left:6px}
   .stop .nm{flex:1}
+  .sblock{background:var(--t);border:1px solid var(--line);border-left:6px solid var(--c);border-radius:10px;padding:8px 12px;margin-bottom:10px}
+  .sblock .shead{display:flex;gap:10px;align-items:center;padding-bottom:6px}
+  .sblock .shead .nm{flex:1}
+  .sblock .num{width:32px;height:32px;border-radius:50%;background:var(--c);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
+  .sblock .stop{padding:8px 0 8px 42px;border-bottom:0;border-top:1px dashed #0002}
+  .sblock.next{box-shadow:0 0 0 3px var(--c)}
+  .sblock.done{opacity:.6}
+  .sblock.done .num{background:var(--ok)}
   .pin{width:26px;height:26px;border-radius:50%;color:#fff;font:700 12px/26px system-ui;text-align:center;border:2px solid #fff;box-shadow:0 1px 3px #0006}
   .bar{height:10px;background:#f3f4f6;border-radius:99px;overflow:hidden;margin:8px 0}
   .bar div{height:100%;background:var(--ok)}
@@ -186,6 +194,9 @@ const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const COLORS = ['#c2410c','#1d4ed8','#15803d','#7e22ce','#be185d','#0e7490'];
+// [border colour, light background] for each stop block in Distribute
+const STOP_COLORS = [['#ea580c','#fff7ed'],['#2563eb','#eff6ff'],['#16a34a','#f0fdf4'],['#9333ea','#faf5ff'],['#db2777','#fdf2f8'],['#0891b2','#ecfeff']];
+const SAME_SPOT_M = 30;   // houses closer than this share one stop
 const local = {
   get(k, d){ try{ const v = JSON.parse(localStorage.getItem('jcal.'+k)); return v ?? d; }catch{ return d; } },
   set(k, v){ localStorage.setItem('jcal.'+k, JSON.stringify(v)); },
@@ -466,9 +477,9 @@ $('#calcBtn').onclick = async () => {
   let stops = fams().filter(f => hasPin(f) && areas.includes(f.area));
   if ($('#skipDone').checked) stops = stops.filter(f => !f.given);
   if (!stops.length) return alert('No families with a location in the selected areas.');
-  // Houses at the same spot (within ~15 m) become one stop with one number.
+  // Houses at the same or a nearby spot (within SAME_SPOT_M metres) become one stop with one number.
   const locs = [];
-  stops.forEach((f, i) => { const same = locs.find(l => hav(l, f) < 15); if (same) same.fams.push(i); else locs.push({ lat: f.lat, lng: f.lng, fams: [i] }); });
+  stops.forEach((f, i) => { const same = locs.find(l => hav(l, f) < SAME_SPOT_M); if (same) same.fams.push(i); else locs.push({ lat: f.lat, lng: f.lng, fams: [i] }); });
   const ret = $('#ret').checked, k = Math.max(1, Math.min(+$('#vehicles').value || 1, locs.length));
   const st = $('#planStatus'); $('#calcBtn').disabled = true;
   try {
@@ -574,22 +585,38 @@ function renderGo(){
   html += `<div class="bar"><div style="width:${done.length / rows.length * 100}%"></div></div>
     <b>${done.length} of ${rows.length} houses done</b> · <span>${calLeft} calendars still to give</span>
     <div><button class="btn ghost sm" data-refresh>⟳ Refresh</button> <span class="status" data-loadstatus></span></div>
-    ${next ? `<div style="margin-top:10px"><a class="btn" href="${nav(next.s)}" target="_blank" rel="noopener">🧭 Go to next: ${esc(next.s.name)}${qty(next.f) > 1 ? ` (give ${qty(next.f)})` : ''}</a></div>`
+    ${next ? (() => {
+        const here = rows.filter(x => x.s.stop === next.s.stop && !isDone(x));
+        const cal = here.reduce((a, x) => a + qty(x.f), 0);
+        return `<div style="margin-top:10px"><a class="btn" href="${nav(next.s)}" target="_blank" rel="noopener">🧭 Go to stop ${next.s.stop}: ${here.map(x => esc(x.s.name)).join(' + ')} (give ${cal})</a></div>`;
+      })()
            : `<p style="color:var(--ok);font-weight:600">All done for this team. Anumodana! 🙏</p>${p.ret ? `<a class="btn ghost" href="${navTo(p.office)}" target="_blank" rel="noopener">Back to ${esc(p.officeName)}</a>` : ''}`}
-  </div><div class="card">`;
-  rows.forEach((x, i) => {
-    const d = isDone(x), k = x.s.area + '|' + x.s.row, n = qty(x.f), busy = saving.has(k);
-    const sameAsPrev = i > 0 && rows[i-1].s.stop === x.s.stop;
-    html += `<div class="stop ${d ? 'done' : ''} ${x === next ? 'next' : ''}" ${sameAsPrev ? 'style="border-top:0;margin-top:-6px"' : ''}>
-      <div class="num">${d ? '✓' : x.s.stop}</div>
-      <div class="nm"><b>${esc(x.s.name)}</b> ${n > 1 ? `<span class="qty">give ${n}</span>` : ''}<br>
-        <span class="hint">${esc(x.s.area)}${d ? ` · given ${x.f.givenBy ? 'by ' + esc(x.f.givenBy) + ' ' : ''}${new Date(x.f.given).toLocaleString([], {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}` : ''}${!x.f ? ' · ⚠ not found in sheet' : ''}</span></div>
-      <a class="btn ghost sm" href="${nav(x.s)}" target="_blank" rel="noopener">🧭</a>
-      ${x.s.phone ? `<a class="btn ghost sm" href="tel:${esc(x.s.phone.replace(/[^\d+]/g,''))}">📞</a>` : ''}
-      <button class="btn ghost sm" data-pin="${i}" title="Fix this house's map pin" ${busy || !x.f ? 'disabled' : ''}>📍</button>
-      <button class="btn sm ${d ? 'ghost' : ''}" data-tick="${i}" ${busy || !x.f ? 'disabled' : ''}>${busy ? 'Saving…' : d ? 'Undo' : 'Given'}</button></div>`;
+  </div>`;
+  // One coloured block per stop: houses at the same / nearby spot sit together, with one 🧭 for all of them.
+  const blocks = [];
+  rows.forEach((x, i) => { x.i = i; const b = blocks[blocks.length - 1]; if (b && b.stop === x.s.stop) b.rows.push(x); else blocks.push({ stop: x.s.stop, rows: [x] }); });
+  blocks.forEach((b, bi) => {
+    const col = STOP_COLORS[bi % STOP_COLORS.length], allDone = b.rows.every(isDone), left = b.rows.filter(x => !isDone(x));
+    const cal = b.rows.reduce((a, x) => a + qty(x.f), 0), isNext = next && next.s.stop === b.stop;
+    html += `<div class="sblock ${allDone ? 'done' : ''} ${isNext ? 'next' : ''}" style="--c:${col[0]};--t:${col[1]}">
+      <div class="shead">
+        <div class="num">${allDone ? '✓' : b.stop}</div>
+        <div class="nm"><b>Stop ${b.stop}</b> · ${b.rows.length} ${b.rows.length > 1 ? 'houses' : 'house'} · ${cal} calendar${cal > 1 ? 's' : ''}<br><span class="hint">${esc(b.rows[0].s.area)}</span></div>
+        <a class="btn sm" href="${nav(b.rows[0].s)}" target="_blank" rel="noopener">🧭 Go</a>
+        ${b.rows.length > 1 && left.length > 1 ? `<button class="btn ghost sm" data-tickall="${b.stop}">✓ All given</button>` : ''}
+      </div>`;
+    b.rows.forEach(x => {
+      const d = isDone(x), k = x.s.area + '|' + x.s.row, n = qty(x.f), busy = saving.has(k);
+      html += `<div class="stop ${d ? 'done' : ''}">
+        <div class="nm"><b>${esc(x.s.name)}</b> ${n > 1 ? `<span class="qty">give ${n}</span>` : ''}
+          ${d ? `<br><span class="hint">given ${x.f.givenBy ? 'by ' + esc(x.f.givenBy) + ' ' : ''}${new Date(x.f.given).toLocaleString([], {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</span>` : ''}${!x.f ? '<br><span class="hint">⚠ not found in sheet</span>' : ''}</div>
+        ${x.s.phone ? `<a class="btn ghost sm" href="tel:${esc(x.s.phone.replace(/[^\d+]/g,''))}">📞</a>` : ''}
+        <button class="btn ghost sm" data-pin="${x.i}" title="Fix this house's map pin" ${busy || !x.f ? 'disabled' : ''}>📍</button>
+        <button class="btn sm ${d ? 'ghost' : ''}" data-tick="${x.i}" ${busy || !x.f ? 'disabled' : ''}>${busy ? 'Saving…' : d ? 'Undo' : 'Given'}</button></div>`;
+    });
+    html += `</div>`;
   });
-  $('#goOut').innerHTML = html + '</div>';
+  $('#goOut').innerHTML = html;
   setLoadStatus();
   const ts = $('#teamSel'); if (ts) ts.onchange = () => { goTeam = +ts.value; local.set('team', goTeam); renderGo(); };
 }
@@ -624,6 +651,19 @@ $('#goOut').onclick = async e => {
     const s = currentPlan().groups[goTeam].stops[+pb.dataset.pin], f = famFor(s); if (!f) return;
     const k = s.area + '|' + s.row;
     await fixPin(f, on => { on ? saving.add(k) : saving.delete(k); renderGo(); });
+    return;
+  }
+  const all = e.target.closest('[data-tickall]');
+  if (all){
+    const stop = +all.dataset.tickall;
+    const list = currentPlan().groups[goTeam].stops.filter(s => s.stop === stop).map(s => ({ s, f: famFor(s) })).filter(x => x.f && !x.f.given);
+    if (!list.length || !confirm(`Mark all ${list.length} houses at stop ${stop} as given?\n\n${list.map(x => x.f.name).join('\n')}`)) return;
+    list.forEach(x => saving.add(x.s.area + '|' + x.s.row)); renderGo();
+    for (const x of list){
+      try { replaceFamily((await api('given', { area: x.f.area, row: x.f.row, name: x.f.name, value: true })).family); }
+      catch(err){ alert(`Not saved for ${x.f.name} – check the internet and tap again.\n` + err.message); }
+      saving.delete(x.s.area + '|' + x.s.row); renderGo();
+    }
     return;
   }
   const b = e.target.closest('[data-tick]'); if (!b) return;

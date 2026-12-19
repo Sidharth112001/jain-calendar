@@ -159,6 +159,7 @@
 
 <!-- DISTRIBUTE -->
 <section id="go">
+  <div id="goMap" style="height:320px;border-radius:10px;border:1px solid var(--line);margin-bottom:12px;display:none"></div>
   <div id="goOut"></div>
 </section>
 
@@ -571,7 +572,7 @@ let goTeam = local.get('team', 0);
 const saving = new Set();
 function renderGo(){
   const p = currentPlan();
-  if (!p){ $('#goOut').innerHTML = `<div class="card"><p>No route yet.</p><button class="btn" onclick="showTab('plan')">Plan the route</button>
+  if (!p){ $('#goMap').style.display = 'none'; $('#goOut').innerHTML =`<div class="card"><p>No route yet.</p><button class="btn" onclick="showTab('plan')">Plan the route</button>
     <div><button class="btn ghost sm" data-refresh>⟳ Refresh</button> <span class="status" data-loadstatus></span></div></div>`; setLoadStatus(); return; }
   goTeam = Math.min(goTeam, p.groups.length - 1);
   const g = p.groups[goTeam], rows = g.stops.map(s => ({ s, f: famFor(s) }));
@@ -604,6 +605,7 @@ function renderGo(){
   blocks.forEach(b => {
     // Only houses that share a location get a colour; single houses stay plain.
     const col = b.rows.length > 1 ? STOP_COLORS[shared++ % STOP_COLORS.length] : ['#9ca3af', '#ffffff'];
+    b.col = col;
     const allDone = b.rows.every(isDone), left = b.rows.filter(x => !isDone(x));
     const cal = b.rows.reduce((a, x) => a + qty(x.f), 0), isNext = next && b.rows.includes(next);
     html += `<div class="sblock ${allDone ? 'done' : ''} ${isNext ? 'next' : ''}" style="--c:${col[0]};--t:${col[1]}${b.rows.length > 1 ? '' : ';--n:var(--acc);border-left-width:1px'}">
@@ -625,8 +627,57 @@ function renderGo(){
     html += `</div>`;
   });
   $('#goOut').innerHTML = html;
+  drawGoMap(p, blocks, isDone, nav);
   setLoadStatus();
   const ts = $('#teamSel'); if (ts) ts.onchange = () => { goTeam = +ts.value; local.set('team', goTeam); renderGo(); };
+}
+/* Map of every house on the Distribute tab */
+let goMap, goLayer, goLine, goFitKey = '', goLineKey = '';
+const lineCache = {};
+async function drawGoMap(p, blocks, isDone, nav){
+  const el = $('#goMap');
+  if (typeof L === 'undefined' || !p){ el.style.display = 'none'; return; }
+  el.style.display = 'block';
+  if (!goMap){
+    goMap = L.map('goMap').setView([11.6643, 78.146], 14);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(goMap);
+    goLayer = L.layerGroup().addTo(goMap);
+  }
+  setTimeout(() => goMap.invalidateSize(), 50);
+  goLayer.clearLayers();
+  const pts = [[p.office.lat, p.office.lng]];
+  L.marker(pts[0], { icon: L.divIcon({ className:'', html:`<div class="pin" style="background:#111">★</div>`, iconSize:[26,26] }) }).bindPopup(esc(p.officeName)).addTo(goLayer);
+  blocks.forEach(b => {
+    const done = b.rows.every(isDone), multi = b.rows.length > 1;
+    const bg = done ? '#15803d' : multi ? b.col[0] : '#c2410c';
+    const size = multi ? 32 : 26;
+    pts.push([b.c.lat, b.c.lng]);
+    L.marker([b.c.lat, b.c.lng], { zIndexOffset: done ? 0 : 1000, icon: L.divIcon({ className:'',
+        html:`<div class="pin" style="background:${bg};width:${size}px;height:${size}px;line-height:${size}px${multi ? ';outline:3px solid ' + bg + '55' : ''}">${done ? '✓' : b.stop}</div>`,
+        iconSize:[size, size], iconAnchor:[size/2, size/2] }) })
+      .bindPopup(`<b>Stop ${b.stop}</b>${multi ? ` · ${b.rows.length} houses` : ''}<br>` +
+        b.rows.map(x => `${isDone(x) ? '✓ ' : ''}${esc(x.s.name)}${qty(x.f) > 1 ? ` (give ${qty(x.f)})` : ''}`).join('<br>') +
+        `<br><a href="${nav(b.rows[0].s)}" target="_blank" rel="noopener">🧭 Go here</a>`)
+      .addTo(goLayer);
+  });
+  // Fit to all houses only when the route or team changes, so a zoom you chose is kept while ticking.
+  const key = p.created + '|' + goTeam;
+  if (key !== goFitKey){ goFitKey = key; goMap.fitBounds(pts, { padding: [25, 25] }); }
+  // Route line along the roads (fetched once per route/team)
+  const seq = [p.office, ...blocks.map(b => b.c), ...(p.ret ? [p.office] : [])];
+  let line = lineCache[key];
+  if (!line){
+    line = seq.map(x => [x.lat, x.lng]);
+    if (seq.length <= 100){
+      try {
+        const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${seq.map(x => x.lng.toFixed(6)+','+x.lat.toFixed(6)).join(';')}?overview=full&geometries=geojson`);
+        const j = await r.json(); if (j.code === 'Ok'){ line = j.routes[0].geometry.coordinates.map(c => [c[1], c[0]]); lineCache[key] = line; }
+      } catch(e){}
+    }
+  }
+  if (goLine) goLine.remove();
+  goLine = L.polyline(line, { color: '#c2410c', weight: 3, opacity: .55 }).addTo(goMap);
+  goLine.bringToBack();
 }
 function getHere(){
   return new Promise((ok, bad) => {
